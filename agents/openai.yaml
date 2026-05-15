@@ -1,0 +1,4 @@
+interface:
+  display_name: "PDF Hidden Audit"
+  short_description: "Inspect PDFs for metadata and hidden or non-obvious content."
+  default_prompt: "Audit this PDF for metadata and hidden content, then summarize the findings and risks."

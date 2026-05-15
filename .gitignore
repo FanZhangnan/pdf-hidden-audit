@@ -1,0 +1,8 @@
+*.pdf
+*.json
+*.md.tmp
+audit.md
+audit.json
+.DS_Store
+__pycache__/
+*.pyc
