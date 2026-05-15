@@ -1,5 +1,7 @@
 # PDF Hidden Audit
 
+[中文说明](README.zh-CN.md) | English
+
 Codex skill for auditing PDF files for metadata, hidden content, attachments,
 actions, forms, annotations, optional-content layers, incremental-update
 remnants, and other visually non-obvious signals.
