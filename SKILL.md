@@ -7,16 +7,23 @@ description: Inspect PDF files for metadata, embedded files, JavaScript/actions,
 
 ## Quick Start
 
-Run the bundled auditor first:
+Run the bundled auditor first. Prefer the path for the environment you are in:
 
 ```bash
+# From the skill/repository directory
+python3 scripts/audit_pdf_hidden_content.py input.pdf
+
+# Hermes skill installation
+python3 ~/.hermes/skills/codex-custom/pdf-hidden-audit/scripts/audit_pdf_hidden_content.py input.pdf
+
+# Codex skill installation
 python3 ~/.codex/skills/pdf-hidden-audit/scripts/audit_pdf_hidden_content.py input.pdf
 ```
 
 For deliverables, generate both machine-readable and human-readable output:
 
 ```bash
-python3 ~/.codex/skills/pdf-hidden-audit/scripts/audit_pdf_hidden_content.py input.pdf --json audit.json --markdown audit.md
+python3 scripts/audit_pdf_hidden_content.py input.pdf --json audit.json --markdown audit.md
 ```
 
 Use the installed `pdf` skill for visual rendering when the user also needs page-level review. Hidden-content auditing and visual layout review are complementary; do both for sensitive files.
@@ -54,3 +61,5 @@ Use the installed `pdf` skill for visual rendering when the user also needs page
 - For redaction checks, warn that black boxes or visual obscuring are not enough; search extracted strings and inspect prior revisions/incremental updates.
 
 See `references/pdf-hidden-content-notes.md` for common PDF hiding mechanisms and limitations.
+
+When asked to review or improve this skill/repository itself, see `references/project-review-notes.md` for the smoke-test workflow and prioritized improvement backlog.
