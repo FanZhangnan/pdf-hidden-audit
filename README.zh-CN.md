@@ -2,7 +2,14 @@
 
 [English](README.md) | 中文说明
 
-![PDF Prompt Injection & Hidden Content Audit](docs/assets/hero.png)
+```mermaid
+flowchart LR
+  A["PDF 文件"] --> B["隐藏内容审计"]
+  A --> C["OCR 图片文字识别"]
+  B --> D["提示词攻击检测"]
+  C --> D
+  D --> E["能不能发布或上传给 AI？"]
+```
 
 这是一个用于审计 PDF 隐藏提示词攻击和隐藏内容的 Codex skill。它不是简单打开 PDF 看页面，而是把 PDF 当成一个文件结构来检查：AI prompt injection、元数据、附件、动作、表单、注释、图层、增量更新残留，以及其他肉眼不容易发现的风险信号。
 
@@ -14,7 +21,17 @@ PDF 下载到电脑上，不等于它只有页面上肉眼看到的内容。一�
 
 ## 它能检查什么
 
-![审计覆盖范围](docs/assets/coverage.png)
+```mermaid
+flowchart TB
+  R["审计覆盖范围"] --> A["AI / RAG 攻击"]
+  R --> B["PDF 隐藏内容"]
+  R --> C["隐私与发布残留"]
+  R --> D["图片文字 OCR"]
+  A --> A1["隐藏提示词<br/>伪装系统消息<br/>知识库投毒<br/>工具滥用指令"]
+  B --> B1["不可见文字<br/>隐藏注释<br/>可选图层<br/>附件与动作"]
+  C --> C1["元数据<br/>增量更新<br/>可疑字符串<br/>擦除残留"]
+  D --> D1["扫描件<br/>截图<br/>水印<br/>图片里的提示词"]
+```
 
 内置审计脚本会检查：
 
@@ -29,7 +46,19 @@ PDF 下载到电脑上，不等于它只有页面上肉眼看到的内容。一�
 
 ## 快速开始
 
-![本地审计流程](docs/assets/pipeline.png)
+```mermaid
+sequenceDiagram
+  participant User as 用户
+  participant Web as 本地 Web 界面
+  participant Audit as PDF 审计器
+  participant OCR as 本地 OCR
+  User->>Web: 拖入 PDF
+  Web->>Audit: 检查 PDF 结构
+  Audit->>OCR: 识别扫描件和图片文字
+  OCR-->>Audit: 返回 OCR 文本和覆盖状态
+  Audit-->>Web: 返回风险结论和报告
+  Web-->>User: 展示能否发布/上传
+```
 
 安装为本地命令：
 

@@ -2,7 +2,14 @@
 
 [中文说明](README.zh-CN.md) | English
 
-![PDF Prompt Injection & Hidden Content Audit](docs/assets/hero.png)
+```mermaid
+flowchart LR
+  A["PDF file"] --> B["Hidden content audit"]
+  A --> C["OCR image text"]
+  B --> D["Prompt-injection detection"]
+  C --> D
+  D --> E["Safe to share or upload?"]
+```
 
 Codex skill for auditing PDF files for AI prompt injection, hidden content,
 metadata, attachments, actions, forms, annotations, optional-content layers,
@@ -21,7 +28,17 @@ can read from scanned or image-only pages.
 
 ## What It Does
 
-![Audit coverage matrix](docs/assets/coverage.png)
+```mermaid
+flowchart TB
+  R["Audit coverage"] --> A["AI / RAG attacks"]
+  R --> B["Hidden PDF content"]
+  R --> C["Privacy residue"]
+  R --> D["Image text OCR"]
+  A --> A1["hidden prompts<br/>system-message spoofing<br/>retrieval poisoning<br/>tool-abuse instructions"]
+  B --> B1["invisible text<br/>hidden annotations<br/>optional layers<br/>attachments and actions"]
+  C --> C1["metadata<br/>incremental updates<br/>suspicious strings<br/>redaction leftovers"]
+  D --> D1["scanned pages<br/>screenshots<br/>watermarks<br/>raster prompt text"]
+```
 
 The bundled auditor checks for:
 
@@ -42,7 +59,19 @@ The bundled auditor checks for:
 
 ## Quick Start
 
-![Local audit pipeline](docs/assets/pipeline.png)
+```mermaid
+sequenceDiagram
+  participant User
+  participant Web as Local Web UI
+  participant Audit as PDF Auditor
+  participant OCR as Local OCR
+  User->>Web: Drop a PDF
+  Web->>Audit: Inspect PDF structure
+  Audit->>OCR: Read scanned/image text when enabled
+  OCR-->>Audit: OCR text and coverage status
+  Audit-->>Web: Risk decision and report
+  Web-->>User: JSON, Markdown, and plain-language verdict
+```
 
 Install the local command:
 
