@@ -2,6 +2,8 @@
 
 [English](README.md) | 中文说明
 
+![PDF Prompt Injection & Hidden Content Audit](./docs/assets/hero.png)
+
 ```mermaid
 flowchart LR
   A["PDF 文件"] --> B["隐藏内容审计"]
@@ -20,6 +22,8 @@ PDF 下载到电脑上，不等于它只有页面上肉眼看到的内容。一�
 这个工具适合用在三个关键时刻：发给客户/投资人/媒体之前、公开发布之前、上传给 ChatGPT/Claude/RAG/知识库/agent 之前。它会同时检查 PDF 文件结构里的文字、隐藏内容，以及 OCR 能读到的扫描件/图片文字。
 
 ## 它能检查什么
+
+![审计覆盖范围](./docs/assets/coverage.png)
 
 ```mermaid
 flowchart TB
@@ -45,6 +49,8 @@ flowchart TB
 - 增量更新、多 EOF、对象流、加密标记、可疑原始字符串、不可见文字渲染模式、零透明度、白色绘制、裁剪、遮罩和页面外坐标启发式信号。
 
 ## 快速开始
+
+![本地审计流程](./docs/assets/pipeline.png)
 
 ```mermaid
 sequenceDiagram

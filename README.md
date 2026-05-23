@@ -2,6 +2,8 @@
 
 [中文说明](README.zh-CN.md) | English
 
+![PDF Prompt Injection & Hidden Content Audit](./docs/assets/hero.png)
+
 ```mermaid
 flowchart LR
   A["PDF file"] --> B["Hidden content audit"]
@@ -27,6 +29,8 @@ It checks what is visible, what is embedded in the PDF structure, and what OCR
 can read from scanned or image-only pages.
 
 ## What It Does
+
+![Audit coverage matrix](./docs/assets/coverage.png)
 
 ```mermaid
 flowchart TB
@@ -58,6 +62,8 @@ The bundled auditor checks for:
   drawing colors, clipping, masks, and off-page coordinate heuristics.
 
 ## Quick Start
+
+![Local audit pipeline](./docs/assets/pipeline.png)
 
 ```mermaid
 sequenceDiagram
