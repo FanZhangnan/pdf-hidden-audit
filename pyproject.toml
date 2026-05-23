@@ -1,0 +1,21 @@
+[project]
+name = "pdf-hidden-audit"
+version = "0.1.0"
+description = "Audit PDFs for metadata and hidden or visually non-obvious content."
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "FelixFanZhangnan" }]
+license = { text = "MIT" }
+keywords = ["pdf", "security", "metadata", "redaction", "audit"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Security",
+  "Topic :: Utilities",
+]
+
+[project.scripts]
+pdf-hidden-audit = "pdf_hidden_audit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pdf_hidden_audit*"]

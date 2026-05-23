@@ -129,7 +129,7 @@ endobj
             self.assertTrue(markdown_path.exists())
             report = json.loads(json_path.read_text(encoding="utf-8"))
             self.assertEqual(report["file"]["name"], pdf.name)
-            self.assertTrue(markdown_path.read_text(encoding="utf-8").startswith("# PDF Hidden Content Audit"))
+            self.assertTrue(markdown_path.read_text(encoding="utf-8").startswith("# PDF Prompt Injection & Hidden Content Audit"))
 
 
 if __name__ == "__main__":

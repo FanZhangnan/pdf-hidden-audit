@@ -1,15 +1,34 @@
-# PDF Hidden Audit
+# PDF Prompt Injection & Hidden Content Audit
 
 [中文说明](README.zh-CN.md) | English
 
-Codex skill for auditing PDF files for metadata, hidden content, attachments,
-actions, forms, annotations, optional-content layers, incremental-update
-remnants, and other visually non-obvious signals.
+![PDF Prompt Injection & Hidden Content Audit](docs/assets/hero.png)
+
+Codex skill for auditing PDF files for AI prompt injection, hidden content,
+metadata, attachments, actions, forms, annotations, optional-content layers,
+incremental-update remnants, and other visually non-obvious signals.
+
+## Why This Exists
+
+A downloaded PDF can still contain content that people do not see on the page:
+invisible text, hidden annotations, metadata, old revisions, attachments,
+actions, or instructions aimed at AI assistants and agent workflows.
+
+This tool is for the moment before a PDF is shared publicly, sent to a client,
+uploaded to ChatGPT/Claude, indexed into RAG, or handed to an automation agent.
+It checks what is visible, what is embedded in the PDF structure, and what OCR
+can read from scanned or image-only pages.
 
 ## What It Does
 
+![Audit coverage matrix](docs/assets/coverage.png)
+
 The bundled auditor checks for:
 
+- Hidden prompt-injection attempts aimed at AI assistants, RAG pipelines,
+  knowledge bases, or autonomous agents, such as instruction override, fake
+  system/developer messages, hidden instructions, data exfiltration requests,
+  tool-abuse instructions, and retrieval poisoning.
 - Document information dictionary fields and XMP metadata.
 - Embedded files, file specifications, associated files, and portfolio markers.
 - JavaScript, open actions, additional actions, launch actions, submit forms,
@@ -23,6 +42,69 @@ The bundled auditor checks for:
 
 ## Quick Start
 
+![Local audit pipeline](docs/assets/pipeline.png)
+
+Install the local command:
+
+```bash
+python3 -m pip install -e .
+```
+
+For older pip versions or offline environments that try to fetch build
+dependencies, use the compatibility install path:
+
+```bash
+python3 -m pip install -e . --no-use-pep517
+```
+
+On macOS, user-level scripts may be installed under a directory such as
+`~/Library/Python/3.9/bin`. If `pdf-hidden-audit` is not on `PATH`, run:
+
+```bash
+python3 -m pdf_hidden_audit --help
+```
+
+Start the drag-and-drop local Web UI:
+
+```bash
+pdf-hidden-audit web
+```
+
+Open the local URL printed in the terminal. The default is
+`http://127.0.0.1:8765`. Uploaded PDFs are written to a temporary file and
+deleted after the audit completes.
+
+Use the CLI for developer, security, compliance, and CI workflows:
+
+```bash
+pdf-hidden-audit scan input.pdf --json audit.json --markdown audit.md
+pdf-hidden-audit scan input.pdf --fail-on high
+pdf-hidden-audit batch ./docs --json-dir ./reports --markdown-dir ./reports
+```
+
+Enable OCR when prompt-injection text may be embedded in scans, screenshots,
+image watermarks, or other raster page content:
+
+```bash
+pdf-hidden-audit scan input.pdf --ocr --json audit.json
+pdf-hidden-audit batch ./docs --ocr --ocr-lang eng --ocr-max-pages 50 --json-dir ./reports
+```
+
+OCR requires local `tesseract` plus either `pdftoppm` from Poppler or `mutool`
+from MuPDF to render PDF pages. If those tools are missing, the scan does not
+fail; the report's `ocr` section records that image-only text was not covered.
+The Web UI checks these dependencies and can show an "Install OCR" button with
+a fixed OS-specific install plan. The OCR engine is local, open-source
+Tesseract OCR; PDF page rendering uses Poppler `pdftoppm` or MuPDF `mutool`.
+
+Redact evidence snippets when reports need to be shared:
+
+```bash
+pdf-hidden-audit scan input.pdf --json audit.json --redact-evidence
+```
+
+The original script entrypoint remains available:
+
 ```bash
 python3 scripts/audit_pdf_hidden_content.py input.pdf
 ```
@@ -32,6 +114,34 @@ Generate JSON and Markdown reports:
 ```bash
 python3 scripts/audit_pdf_hidden_content.py input.pdf --json audit.json --markdown audit.md
 ```
+
+## Python API
+
+```python
+from pathlib import Path
+from pdf_hidden_audit import audit_pdf, markdown_report, redact_report
+
+report = audit_pdf(Path("input.pdf"), run_tools=True, redact_evidence=False)
+markdown = markdown_report(report)
+redacted = redact_report(report)
+```
+
+To include OCR text in AI prompt-injection checks:
+
+```python
+report = audit_pdf(Path("input.pdf"), ocr=True, ocr_lang="eng", ocr_max_pages=25)
+```
+
+The JSON report includes `schema_version`, `overall_risk`, and `risk_score` so
+the Web UI, CLI, and automation workflows can consume one shared structure.
+It also includes `ai_prompt_injection`, which answers whether the PDF should be
+uploaded directly to AI/RAG/knowledge-base/agent workflows.
+The `ocr` section records OCR coverage: whether OCR was enabled, whether it
+actually ran, which renderer was used, pages scanned, recognized text length,
+and warnings. OCR text is fed into `ai_prompt_injection` with source `ocr-page`.
+
+Use `--fail-on high|medium|low|any|never` for CI thresholds. The default is
+`never`, which reports findings without failing.
 
 ## Implementation Notes
 
@@ -49,5 +159,8 @@ When available, it can also call mature external tools for cross-checking:
 ## Limitations
 
 This is a best-effort static audit, not proof that a PDF contains no hidden
-content. For sensitive files, combine this report with full parser tools,
-rendered-page review, OCR/text comparison, and manual redaction inspection.
+content or malicious instructions. It is not a malware sandbox. For sensitive
+files, combine this report with full parser tools, rendered-page review,
+OCR/text comparison, and manual redaction inspection. OCR quality depends on the
+local OCR engine, page rendering, language settings, and the visual quality of
+the source PDF.

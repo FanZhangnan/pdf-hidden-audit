@@ -1,13 +1,24 @@
-# PDF Hidden Audit
+# PDF Prompt Injection & Hidden Content Audit
 
 [English](README.md) | 中文说明
 
-这是一个用于审计 PDF 隐藏内容的 Codex skill。它不是简单打开 PDF 看页面，而是把 PDF 当成一个文件结构来检查：元数据、附件、动作、表单、注释、图层、增量更新残留，以及其他肉眼不容易发现的风险信号。
+![PDF Prompt Injection & Hidden Content Audit](docs/assets/hero.png)
+
+这是一个用于审计 PDF 隐藏提示词攻击和隐藏内容的 Codex skill。它不是简单打开 PDF 看页面，而是把 PDF 当成一个文件结构来检查：AI prompt injection、元数据、附件、动作、表单、注释、图层、增量更新残留，以及其他肉眼不容易发现的风险信号。
+
+## 为什么需要它
+
+PDF 下载到电脑上，不等于它只有页面上肉眼看到的内容。一个 PDF 里可能还藏着不可见文字、隐藏批注、元数据、旧版本残留、附件、动作，或者专门写给 AI 助手和自动化 agent 的隐藏指令。
+
+这个工具适合用在三个关键时刻：发给客户/投资人/媒体之前、公开发布之前、上传给 ChatGPT/Claude/RAG/知识库/agent 之前。它会同时检查 PDF 文件结构里的文字、隐藏内容，以及 OCR 能读到的扫描件/图片文字。
 
 ## 它能检查什么
 
+![审计覆盖范围](docs/assets/coverage.png)
+
 内置审计脚本会检查：
 
+- 面向 AI 助手、RAG、知识库、自动化 agent 的隐藏提示词攻击，例如忽略之前指令、伪装系统/开发者消息、隐藏指令、外传数据、滥用工具调用、知识库投毒等。
 - 文档信息字典和 XMP 元数据，例如标题、作者、创建软件、创建时间、修改时间。
 - 嵌入文件、文件规格、关联文件、PDF portfolio 标记。
 - JavaScript、打开动作、附加动作、启动外部程序、提交表单、富媒体、3D、影片、声音和 rendition 动作。
@@ -18,6 +29,61 @@
 
 ## 快速开始
 
+![本地审计流程](docs/assets/pipeline.png)
+
+安装为本地命令：
+
+```bash
+python3 -m pip install -e .
+```
+
+如果你的 Python 会尝试联网安装构建依赖，或使用较旧的 pip，可以使用离线兼容方式：
+
+```bash
+python3 -m pip install -e . --no-use-pep517
+```
+
+macOS 的用户级脚本通常安装到 `~/Library/Python/3.9/bin` 一类目录。如果 `pdf-hidden-audit` 不在 `PATH` 中，也可以直接运行：
+
+```bash
+python3 -m pdf_hidden_audit --help
+```
+
+启动拖拽上传的本地 Web 界面：
+
+```bash
+pdf-hidden-audit web
+```
+
+打开终端里显示的本地地址，默认是 `http://127.0.0.1:8765`。Web 界面会把上传文件写入临时目录，审计完成后删除原始 PDF。
+
+开发者和 CI 可以使用 CLI：
+
+```bash
+pdf-hidden-audit scan input.pdf --json audit.json --markdown audit.md
+pdf-hidden-audit scan input.pdf --fail-on high
+pdf-hidden-audit batch ./docs --json-dir ./reports --markdown-dir ./reports
+```
+
+如果怀疑提示词藏在截图、扫描件、图片水印或页面截图里，可以显式启用 OCR：
+
+```bash
+pdf-hidden-audit scan input.pdf --ocr --json audit.json
+pdf-hidden-audit batch ./docs --ocr --ocr-lang eng --ocr-max-pages 50 --json-dir ./reports
+```
+
+OCR 需要本机安装 `tesseract`，以及 `pdftoppm`（Poppler）或 `mutool`（MuPDF）用于把 PDF 页面渲染成图片。没有这些工具时，审计不会失败，但报告里的 `ocr` 会写明未覆盖图片文字。
+
+Web 界面会自动检测 OCR 依赖。如果缺失，会显示“自动安装 OCR”按钮，并按当前系统选择固定安装命令。OCR 引擎使用的是开源、本地运行的 Tesseract OCR；PDF 页面转图片优先使用 Poppler 的 `pdftoppm`，也支持 MuPDF 的 `mutool`。
+
+如果需要隐藏报告里的证据片段：
+
+```bash
+pdf-hidden-audit scan input.pdf --json audit.json --redact-evidence
+```
+
+旧脚本入口仍然可用：
+
 ```bash
 python3 scripts/audit_pdf_hidden_content.py input.pdf
 ```
@@ -26,6 +92,23 @@ python3 scripts/audit_pdf_hidden_content.py input.pdf
 
 ```bash
 python3 scripts/audit_pdf_hidden_content.py input.pdf --json audit.json --markdown audit.md
+```
+
+## Python API
+
+```python
+from pathlib import Path
+from pdf_hidden_audit import audit_pdf, markdown_report, redact_report
+
+report = audit_pdf(Path("input.pdf"), run_tools=True, redact_evidence=False)
+markdown = markdown_report(report)
+redacted = redact_report(report)
+```
+
+如果要把 OCR 文本也纳入隐藏提示词攻击检测：
+
+```python
+report = audit_pdf(Path("input.pdf"), ocr=True, ocr_lang="eng", ocr_max_pages=25)
 ```
 
 ## 适合谁用
@@ -62,8 +145,16 @@ python3 scripts/audit_pdf_hidden_content.py input.pdf --json audit.json --markdo
 
 报告中的 “not detected” 只表示当前检查没有发现对应信号，不等于证明 PDF 绝对不存在隐藏内容。
 
+CLI 的 `--fail-on high|medium|low|any|never` 可以用于 CI 拦截。默认是 `never`，也就是只报告不失败。
+
+JSON 报告包含 `schema_version`、`overall_risk` 和 `risk_score`，便于 Web、CLI 和自动化系统复用同一份结构化结果。
+
+报告还包含 `ai_prompt_injection`，用于回答“这个 PDF 能不能直接上传给 AI / RAG / 知识库 / agent”。如果 verdict 是 `block_ai_upload`，不要直接上传，先清理相关内容或只上传人工确认过的文本。
+
+报告中的 `ocr` 段用于说明 OCR 覆盖情况：是否启用、是否实际可用、使用的渲染器、扫描页数、识别字符数和警告。OCR 识别出的页面文字会进入 `ai_prompt_injection` 检测，来源标记为 `ocr-page`。
+
 ## 限制
 
-这是静态审计工具，不是“100% 证明 PDF 安全”的按钮。
+这是静态审计工具，不是“100% 证明 PDF 安全”的按钮，也不是完整的恶意软件沙箱。
 
-加密文件、异常编码、损坏结构、对象流、复杂压缩、阅读器特定行为，都可能影响扫描结果。高敏感文件建议结合完整 PDF 解析工具、页面渲染、OCR/文本对比和人工打码/遮盖检查一起使用。
+加密文件、异常编码、损坏结构、对象流、复杂压缩、OCR 识别错误、阅读器特定行为，都可能影响扫描结果。高敏感文件建议结合完整 PDF 解析工具、页面渲染、OCR/文本对比和人工打码/遮盖检查一起使用。
