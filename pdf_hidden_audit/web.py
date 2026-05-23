@@ -437,8 +437,19 @@ function setStep(name, state, text) {
 function resetProgress() {
   setStep('upload', '', '等待文件');
   setStep('structure', '', '未开始');
-  setStep('ocr', ocrInput.checked ? 'active' : 'skip', ocrInput.checked ? '等待依赖检测' : '已关闭');
+  syncOcrStep();
   setStep('ai', '', '未开始');
+}
+function syncOcrStep() {
+  if (!ocrInput.checked) {
+    setStep('ocr', 'skip', '已关闭');
+    return;
+  }
+  if (!ocrStatusCache) {
+    setStep('ocr', 'active', '正在检测依赖');
+    return;
+  }
+  setStep('ocr', ocrStatusCache.available ? 'done' : 'warn', ocrStatusCache.available ? '已就绪' : '需要安装');
 }
 function completeProgress(report) {
   setStep('upload', 'done', '已读取');
@@ -463,6 +474,7 @@ function renderOcrHint(payload) {
       <div>完整扫描会自动检查扫描件、截图和水印里的文字。</div>
       <small>使用 Tesseract OCR 本地识别；页面渲染使用 Poppler pdftoppm 或 MuPDF mutool。</small>`;
     ocrHint.style.display = 'block';
+    syncOcrStep();
     return;
   }
   const plan = payload.install_plan || {};
@@ -475,18 +487,21 @@ function renderOcrHint(payload) {
     ${commands ? `<details style="margin-top:8px;"><summary>查看将执行的安装命令</summary>${commands}</details>` : ''}
     <div style="margin-top:8px;">不想安装的话，请取消“启用 OCR 深度扫描”，仍可做普通 PDF 隐藏内容检查。</div>`;
   ocrHint.style.display = 'block';
+  syncOcrStep();
   const install = document.getElementById('installOcr');
   if (install) install.addEventListener('click', installOcr);
   const disable = document.getElementById('disableOcr');
   if (disable) disable.addEventListener('click', () => {
     ocrInput.checked = false;
     renderOcrHint(null);
+    syncOcrStep();
     setStatus('已关闭 OCR，可继续普通扫描。');
   });
 }
 async function ensureOcrReady() {
   if (!ocrInput.checked) {
     renderOcrHint(null);
+    syncOcrStep();
     return { canContinue:true, useOcr:false };
   }
   if (!ocrStatusCache) {
@@ -504,16 +519,16 @@ async function ensureOcrReady() {
 async function refreshOcrStatus() {
   if (!ocrInput.checked) {
     renderOcrHint(null);
-    setStep('ocr', 'skip', '已关闭');
+    syncOcrStep();
     return;
   }
   if (!ocrStatusCache) {
-    setStep('ocr', 'active', '正在检测依赖');
+    syncOcrStep();
     const response = await fetch('/ocr/status');
     ocrStatusCache = await response.json().catch(() => ({ available:false, message:'无法检查 OCR 依赖。' }));
   }
   renderOcrHint(ocrStatusCache);
-  setStep('ocr', ocrStatusCache.available ? 'done' : 'warn', ocrStatusCache.available ? '可用' : '需要安装');
+  syncOcrStep();
 }
 async function installOcr() {
   setStatus('正在安装 OCR 依赖，请稍候...');
@@ -522,6 +537,7 @@ async function installOcr() {
   const payload = await response.json().catch(() => ({ success:false, message:'OCR 安装失败。' }));
   ocrStatusCache = payload.ocr_status || null;
   renderOcrHint(ocrStatusCache);
+  syncOcrStep();
   if (!response.ok || !payload.success) {
     setError(payload.message || 'OCR 安装失败。请查看安装命令后手动安装。');
     return;
@@ -685,7 +701,9 @@ ocrInput.addEventListener('change', async () => {
     resetProgress();
     return;
   }
+  syncOcrStep();
   await ensureOcrReady();
+  syncOcrStep();
 });
 resetProgress();
 refreshOcrStatus();
