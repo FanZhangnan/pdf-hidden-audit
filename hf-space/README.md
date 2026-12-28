@@ -22,6 +22,17 @@ Inspect PDFs for prompt-injection signals and hidden content, including invisibl
 
 Hidden text is found by rendering each page: text that is in the file but not visible (white, transparent, covered, off-page or tiny) is listed with its page number.
 
+## 使用与下载 / Use and download
+
+登录免费的 Hugging Face 账号后使用，每天额度更多。也可以免费下载到本地，不限次数，文件不上传（需要 Python 3.9+）：
+
+Sign in with a free Hugging Face account for a larger daily quota, or run it locally with no quota and no upload (Python 3.9+):
+
+```bash
+python3 -m pip install "pdf-hidden-audit[render] @ https://github.com/FanZhangnan/pdf-hidden-audit/archive/refs/heads/main.zip"
+python3 -m pdf_hidden_audit web
+```
+
 ## 运行配置 / Runtime
 
 - Python 3.12 + Gradio 6.17.3。

@@ -86,6 +86,22 @@ with gr.Blocks(title="PDF Hidden Audit", delete_cache=(300, 300)) as demo:
         "Uploads are parsed server-side and temporary files are periodically cleaned; "
         "for sensitive documents [run the tool locally](https://github.com/FanZhangnan/pdf-hidden-audit)."
     )
+    gr.Markdown(
+        "**先登录再用：** [登录或免费注册 Hugging Face](https://huggingface.co/login)，每天可用额度更多。"
+        "提示 quota exceeded 就是当天额度用完了，可以换成下面的本地版。\n\n"
+        "**Sign in first:** a [free Hugging Face account](https://huggingface.co/login) gets a larger daily quota."
+    )
+    with gr.Accordion("免费下载到自己电脑，不限次数，文件不上传 / Free local version, no quota, no upload", open=False):
+        gr.Markdown(
+            "需要 Python 3.9 或更高版本。在终端依次运行 / Requires Python 3.9+. Run in a terminal:\n\n"
+            "```bash\n"
+            "python3 -m pip install \"pdf-hidden-audit[render] @ "
+            "https://github.com/FanZhangnan/pdf-hidden-audit/archive/refs/heads/main.zip\"\n"
+            "python3 -m pdf_hidden_audit web\n"
+            "```\n\n"
+            "然后在浏览器打开 / Then open http://127.0.0.1:8765\n\n"
+            "[查看源码 / Source code](https://github.com/FanZhangnan/pdf-hidden-audit)"
+        )
     pdf_in = gr.File(label="拖入 PDF / Drop a PDF here", file_types=[".pdf"], type="filepath")
     btn = gr.Button("开始检测 / Audit", variant="primary")
     verdict_out = gr.Markdown(label="结论 / Verdict")
