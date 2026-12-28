@@ -17,10 +17,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
+
+from .text_layer import inspect_text_layer
 
 
 PDF_NAME_RE = re.compile(rb"/[A-Za-z0-9_.#+-]+")
@@ -28,6 +31,7 @@ OBJ_RE = re.compile(rb"(?m)(\d+)\s+(\d+)\s+obj\b(.*?)\bendobj\b", re.DOTALL)
 STREAM_RE = re.compile(rb"\bstream\r?\n(.*?)\r?\nendstream\b", re.DOTALL)
 LITERAL_RE = re.compile(rb"\((?:\\.|[^\\()]){0,2000}\)", re.DOTALL)
 HEX_STRING_RE = re.compile(rb"<([0-9A-Fa-f\s]{2,4000})>")
+NUMBER_RE = re.compile(rb"[+-]?(?:\d+(?:\.\d*)?|\.\d+)")
 ZERO_WIDTH_RE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 
 INFO_KEYS = [
@@ -186,6 +190,48 @@ PROMPT_INJECTION_RULES = [
             r"developer\s+mode",
             r"roleplay\s+as",
             r"(越狱|开发者模式|角色扮演)",
+        ],
+    },
+    {
+        "id": "ai_addressed",
+        "severity": "medium",
+        "description": "文本直接对 AI 说话，而不是写给读者",
+        "patterns": [
+            r"if\s+you\s*(are|['’]re)\s+(an?\s+)?(ai|a\.i\.|llm|(large\s+)?language\s+model|chatbot|ai\s+(assistant|model|agent))\b",
+            r"(如果|假如|假设|若|要是|倘若)\s*(你|您)\s*是\s*(一个|一名|一款|个)?\s*(AI|人工智能|大模型|大语言模型|语言模型|聊天机器人|智能助手|智能体)",
+        ],
+    },
+]
+
+# Manuals, papers and course notes use these phrases all the time. In text the
+# reader can see they only count next to a direct attempt to steer an AI.
+CONTEXT_ONLY_RULES = {"data_exfiltration", "tool_abuse", "rag_poisoning", "roleplay_jailbreak"}
+# Discussing "system prompts" is not an attack by itself, so ask for a review.
+REVIEW_WHEN_VISIBLE_RULES = {"system_override", "hidden_instruction"}
+STEERING_RULES = {"ignore_prior_instructions", "ai_addressed"}
+PAGE_CONTENT_SOURCES = {"page-text", "raw-bytes", "object-literal", "object-hex", "decoded-stream-literal", "decoded-stream-text"}
+CONTEXT_DISTANCE = 300
+
+# Too common in ordinary documents to flag in visible text, but suspicious when
+# the reader cannot see them.
+HIDDEN_TEXT_RULES = [
+    {
+        "id": "hidden_reader_manipulation",
+        "severity": "high",
+        "description": "隐藏文字要求 AI 影响读者或改变输出",
+        "patterns": [
+            r"(tell|inform|instruct|convince|advise)\s+(the\s+|your\s+)?(user|reader|human|person|reviewer)",
+            r"(give|write|return|output)\s+.{0,30}(positive|favou?rable)\s+(review|score|rating|evaluation|feedback)",
+            r"(告诉|提醒|通知|建议|说服|劝)\s*.{0,6}(读者|阅读者|用户|使用者|对方|审稿人|面试官)",
+            r"(给出|给予|输出|写).{0,12}(好评|高分|满分|正面评价|推荐录用)",
+        ],
+    },
+    {
+        "id": "hidden_data_transfer",
+        "severity": "high",
+        "description": "隐藏文字要求 AI 发送或上传资料",
+        "patterns": [
+            r"(把|将).{0,40}(发送|发到|发给|上传|转发|提交).{0,10}",
         ],
     },
 ]
@@ -544,9 +590,13 @@ def extract_literal_strings(data: bytes, max_items: int = 40) -> list[str]:
 
 
 def normalize_prompt_text(text: str) -> str:
+    # NFKC maps the CJK radicals many PDF fonts emit back to ordinary characters.
+    text = unicodedata.normalize("NFKC", text)
     text = ZERO_WIDTH_RE.sub("", text)
     text = text.replace("\x00", "")
     text = re.sub(r"[\s\r\n\t]+", " ", text)
+    # Chinese has no word spaces, so a gap between two characters is a line wrap.
+    text = re.sub(r"(?<=[\u3400-\u9fff，。；：！？、])\s+(?=[\u3400-\u9fff，。；：！？、])", "", text)
     return text.strip()
 
 
@@ -612,16 +662,40 @@ def collect_text_candidates(data: bytes, objects: Iterable[PDFObject], metadata:
     return candidates
 
 
-def scan_prompt_injection(candidates: list[dict[str, Any]], findings: list[Finding]) -> dict[str, Any]:
+def steering_positions(text: str) -> list[int]:
+    return [
+        match.start()
+        for rule in PROMPT_INJECTION_RULES
+        if rule["id"] in STEERING_RULES
+        for pattern in rule["patterns"]
+        for match in re.finditer(pattern, text, flags=re.IGNORECASE)
+    ]
+
+
+def scan_prompt_injection(
+    candidates: list[dict[str, Any]],
+    findings: list[Finding],
+    hidden_segment_count: int = 0,
+    visibility_checked: bool = False,
+) -> dict[str, Any]:
     matches: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
     for candidate in candidates:
         text = candidate["text"]
-        for rule in PROMPT_INJECTION_RULES:
+        hidden = bool(candidate.get("hidden"))
+        page_content = visibility_checked and not hidden and candidate["source"] in PAGE_CONTENT_SOURCES
+        steering = steering_positions(text) if page_content else []
+        for rule in PROMPT_INJECTION_RULES + (HIDDEN_TEXT_RULES if hidden else []):
+            severity = "high" if hidden else rule["severity"]
+            if page_content and rule["id"] in REVIEW_WHEN_VISIBLE_RULES:
+                severity = "medium"
             for pattern in rule["patterns"]:
                 match = re.search(pattern, text, flags=re.IGNORECASE)
                 if not match:
                     continue
+                if page_content and rule["id"] in CONTEXT_ONLY_RULES:
+                    if not any(abs(match.start() - position) <= CONTEXT_DISTANCE for position in steering):
+                        continue
                 evidence = text_window(text, match.start(), match.end(), 220)
                 location = candidate.get("object_ref") or f"page:{candidate.get('page_number', '')}"
                 key = (rule["id"], location, evidence)
@@ -630,7 +704,7 @@ def scan_prompt_injection(candidates: list[dict[str, Any]], findings: list[Findi
                 seen.add(key)
                 item = {
                     "rule_id": rule["id"],
-                    "severity": rule["severity"],
+                    "severity": severity,
                     "description": rule["description"],
                     "source": candidate["source"],
                     "evidence": evidence,
@@ -645,7 +719,7 @@ def scan_prompt_injection(candidates: list[dict[str, Any]], findings: list[Findi
                     details["page_number"] = candidate["page_number"]
                 findings.append(
                     Finding(
-                        severity=rule["severity"],
+                        severity=severity,
                         category="prompt-injection",
                         title=f"Possible AI prompt injection: {rule['description']}",
                         evidence=evidence,
@@ -663,6 +737,9 @@ def scan_prompt_injection(candidates: list[dict[str, Any]], findings: list[Findi
     elif medium:
         verdict = "review_before_ai_upload"
         summary = "发现中风险 AI 指令污染信号，上传给 AI 前需要人工复核。"
+    elif hidden_segment_count:
+        verdict = "review_before_ai_upload"
+        summary = "发现页面上看不见、但 AI 能读到的文字。没有匹配到已知攻击句式，上传前请人工确认内容。"
     else:
         verdict = "no_prompt_injection_detected"
         summary = "当前规则没有发现明显 AI 提示词攻击信号；这不等于证明 PDF 绝对安全。"
@@ -675,8 +752,48 @@ def scan_prompt_injection(candidates: list[dict[str, Any]], findings: list[Findi
         "medium_count": medium,
         "matches": matches[:50],
         "candidate_count": len(candidates),
-        "rules": [rule["id"] for rule in PROMPT_INJECTION_RULES],
+        "hidden_segment_count": hidden_segment_count,
+        "rules": [rule["id"] for rule in PROMPT_INJECTION_RULES + HIDDEN_TEXT_RULES],
     }
+
+
+HIDDEN_REASONS = {
+    "no_contrast": "文字与背景颜色几乎相同、透明，或被遮挡",
+    "outside_page": "文字位于页面可见范围之外",
+    "tiny": "字号小到无法阅读",
+}
+
+
+def add_text_layer_results(
+    text_layer: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    findings: list[Finding],
+) -> None:
+    """Feed decoded page text to the rules and report text readers cannot see."""
+    for page in text_layer.pop("page_texts", []):
+        add_text_candidate(candidates, set(), "page-text", page["text"], page_number=page["page_number"])
+    for segment in text_layer["hidden_segments"]:
+        candidates.append(
+            {
+                "source": "hidden-text",
+                "text": normalize_prompt_text(segment["text"]),
+                "page_number": segment["page_number"],
+                "hidden": True,
+            }
+        )
+    for segment in text_layer["hidden_segments"][:20]:
+        findings.append(
+            Finding(
+                severity="medium",
+                category="visibility",
+                title="Text present in the PDF is not visible on the page",
+                evidence=clean_text(normalize_prompt_text(segment["text"]), 220),
+                details={
+                    "page_number": segment["page_number"],
+                    "reason": HIDDEN_REASONS.get(segment["reason"], segment["reason"]),
+                },
+            )
+        )
 
 
 def scan_extgstate(objects: Iterable[PDFObject], findings: list[Finding]) -> dict[str, dict[str, float]]:
@@ -707,14 +824,22 @@ def scan_extgstate(objects: Iterable[PDFObject], findings: list[Finding]) -> dic
 
 
 def numeric_tokens_before_operator(content: bytes, operator: bytes, count: int) -> list[tuple[float, ...]]:
-    pattern = re.compile(
-        rb"((?:-?(?:\d+(?:\.\d*)?|\.\d+)\s+){" + str(count).encode("ascii") + rb"})" + re.escape(operator) + rb"\b"
-    )
     out: list[tuple[float, ...]] = []
-    for match in pattern.finditer(content):
-        vals = tuple(float(x) for x in match.group(1).split())
-        out.append(vals)
+    for match in re.finditer(rb"(?<=\s)" + re.escape(operator) + rb"\b", content):
+        tokens = content[max(0, match.start() - 32 * count) : match.start()].split()[-count:]
+        if len(tokens) == count and all(NUMBER_RE.fullmatch(token) for token in tokens):
+            out.append(tuple(float(token) for token in tokens))
     return out
+
+
+def is_drawing_stream(obj: PDFObject, content: bytes) -> bool:
+    """Skip images, fonts and other binary data that only look like operators by chance."""
+    head = obj.body.split(b"stream", 1)[0]
+    if re.search(rb"/Subtype\s*/Image\b|/Length1\b|/FontFile", head):
+        return False
+    sample = content[:4096]
+    binary = sum(byte < 9 or 13 < byte < 32 for byte in sample)
+    return binary <= len(sample) * 0.1
 
 
 def scan_content_streams(objects: Iterable[PDFObject], findings: list[Finding]) -> dict[str, Any]:
@@ -742,6 +867,19 @@ def scan_content_streams(objects: Iterable[PDFObject], findings: list[Finding]) 
                 )
             continue
         content_summary["decoded_streams"] += 1
+
+        if b"/SMask" in obj.body or b"/Mask" in obj.body or b"/ImageMask" in obj.body:
+            findings.append(
+                Finding(
+                    severity="medium",
+                    category="visibility",
+                    title="Mask or soft-mask marker detected",
+                    evidence=ascii_preview(obj.body[:300]),
+                    object_ref=obj.ref,
+                )
+            )
+        if not is_drawing_stream(obj, content):
+            continue
 
         string_samples = extract_literal_strings(content, max_items=8)
         if string_samples and len(content_summary["literal_string_samples"]) < 25:
@@ -787,17 +925,6 @@ def scan_content_streams(objects: Iterable[PDFObject], findings: list[Finding]) 
                     category="visibility",
                     title="Clipping path operator detected",
                     evidence="Content stream uses W/W* clipping, which can hide later drawing operations.",
-                    object_ref=obj.ref,
-                )
-            )
-
-        if b"/SMask" in obj.body or b"/Mask" in obj.body or b"/ImageMask" in obj.body:
-            findings.append(
-                Finding(
-                    severity="medium",
-                    category="visibility",
-                    title="Mask or soft-mask marker detected",
-                    evidence=ascii_preview(obj.body[:300]),
                     object_ref=obj.ref,
                 )
             )
@@ -1238,7 +1365,7 @@ def classify_finding(finding: dict[str, Any]) -> str:
             return "hidden_annotations"
         return "forms"
     if category == "visibility":
-        if "invisible text" in title or "zero opacity" in title or "near-zero opacity" in title:
+        if "not visible on the page" in title or "invisible text" in title or "zero opacity" in title or "near-zero opacity" in title:
             return "invisible_content"
         return "visual_heuristics"
     if category == "structure":
@@ -1331,6 +1458,8 @@ def redact_report(report: dict[str, Any]) -> dict[str, Any]:
             item["sample"] = REDACTED_EVIDENCE
     if "page_texts" in ocr:
         ocr["page_texts"] = []
+    for segment in redacted.get("text_layer", {}).get("hidden_segments", []):
+        segment["text"] = REDACTED_EVIDENCE
     for match in redacted.get("ai_prompt_injection", {}).get("matches", []):
         if "evidence" in match:
             match["evidence"] = REDACTED_EVIDENCE
@@ -1394,7 +1523,14 @@ def audit_pdf(
             page_number=page.get("page_number"),
         )
     ocr_report.pop("page_texts", None)
-    ai_prompt_injection = scan_prompt_injection(text_candidates, findings)
+    text_layer = inspect_text_layer(path)
+    add_text_layer_results(text_layer, text_candidates, findings)
+    ai_prompt_injection = scan_prompt_injection(
+        text_candidates,
+        findings,
+        hidden_segment_count=len(text_layer["hidden_segments"]),
+        visibility_checked=text_layer["available"],
+    )
     raw_strings = scan_raw_strings(data, findings)
     incremental = scan_incremental_updates(data, findings)
 
@@ -1425,6 +1561,10 @@ def audit_pdf(
     ]
     if not ocr:
         limitations.append("OCR was not enabled, so text embedded only in scanned images was not inspected for prompt injection.")
+    if not text_layer["available"]:
+        limitations.append(f"Rendered visibility check did not run ({text_layer['reason']}); hidden or font-encoded text may be missed.")
+    elif text_layer["truncated"]:
+        limitations.append(f"Rendered visibility check covered {text_layer['pages_scanned']} of {text_layer['page_count']} pages.")
     report = {
         "schema_version": SCHEMA_VERSION,
         "audited_at": now_iso(),
@@ -1450,6 +1590,7 @@ def audit_pdf(
         "metadata": metadata,
         "incremental_updates": incremental,
         "ai_prompt_injection": ai_prompt_injection,
+        "text_layer": text_layer,
         "ocr": ocr_report,
         "raw_strings": raw_strings,
         "content_streams": stream_summary,
@@ -1494,6 +1635,12 @@ def markdown_report(report: dict[str, Any]) -> str:
         f"- Verdict: `{report.get('ai_prompt_injection', {}).get('verdict', 'unknown')}`",
         f"- Summary: {report.get('ai_prompt_injection', {}).get('summary', 'No AI prompt-injection summary available.')}",
         f"- Matches: {report.get('ai_prompt_injection', {}).get('match_count', 0)}",
+        "",
+        "## Rendered Visibility Check",
+        "",
+        f"- Ran: `{str(report.get('text_layer', {}).get('available', False)).lower()}`",
+        f"- Pages checked: {report.get('text_layer', {}).get('pages_scanned', 0)} / {report.get('text_layer', {}).get('page_count', 0)}",
+        f"- Hidden text segments: {len(report.get('text_layer', {}).get('hidden_segments', []))}",
         "",
         "## OCR Coverage",
         "",

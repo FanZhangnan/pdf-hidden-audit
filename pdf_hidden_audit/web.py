@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import cgi
 import html
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -734,41 +734,44 @@ def parse_upload(handler: BaseHTTPRequestHandler) -> tuple[Path, bool, bool]:
     content_type = handler.headers.get("Content-Type") or ""
     if not content_type.startswith("multipart/form-data"):
         raise WebError("请使用 multipart/form-data 上传 PDF。")
-    form = cgi.FieldStorage(
-        fp=handler.rfile,
-        headers=handler.headers,
-        environ={
-            "REQUEST_METHOD": "POST",
-            "CONTENT_TYPE": content_type,
-            "CONTENT_LENGTH": str(length),
-        },
-    )
-    item = form["pdf"] if "pdf" in form else None
-    if item is None or not getattr(item, "filename", ""):
+    form = _parse_multipart(handler.rfile.read(length), content_type)
+    upload_name, content = form.get("pdf", ("", b""))
+    if not upload_name:
         raise WebError("请选择一个 PDF 文件。")
-    filename = Path(item.filename).name
+    filename = Path(upload_name).name
     if not filename.lower().endswith(".pdf"):
         raise WebError("只支持 PDF 文件。")
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
-    size = 0
     try:
         with tmp:
-            while True:
-                chunk = item.file.read(1024 * 1024)
-                if not chunk:
-                    break
-                size += len(chunk)
-                if size > MAX_UPLOAD_BYTES:
-                    raise WebError("文件超过 100MB 上限。", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-                tmp.write(chunk)
-        if size == 0:
+            tmp.write(content)
+        if not content:
             raise WebError("文件为空，无法审计。")
-        redact = _truthy(form.getfirst("redact_evidence", "0"))
-        ocr = _truthy(form.getfirst("ocr", "0"))
+        redact = _truthy(form.get("redact_evidence", ("", b"0"))[1].decode("utf-8", "replace"))
+        ocr = _truthy(form.get("ocr", ("", b"0"))[1].decode("utf-8", "replace"))
         return Path(tmp.name), redact, ocr
     except Exception:
         Path(tmp.name).unlink(missing_ok=True)
         raise
+
+
+def _parse_multipart(body: bytes, content_type: str) -> dict[str, tuple[str, bytes]]:
+    """Return {field: (filename, content)}; replaces the cgi module removed in Python 3.13."""
+    boundary = re.search(r'boundary=(?:"([^"]+)"|([^;\s]+))', content_type)
+    if not boundary:
+        raise WebError("上传请求缺少 boundary。")
+    delimiter = b"\r\n--" + (boundary.group(1) or boundary.group(2)).encode("latin-1")
+    fields: dict[str, tuple[str, bytes]] = {}
+    for part in (b"\r\n" + body).split(delimiter)[1:]:
+        if part.startswith(b"--"):
+            break
+        headers, separator, content = part.partition(b"\r\n\r\n")
+        header_text = headers.decode("utf-8", "replace")
+        name = re.search(r'[;\s]name="([^"]*)"', header_text)
+        filename = re.search(r'filename="([^"]*)"', header_text)
+        if separator and name and name.group(1) not in fields:
+            fields[name.group(1)] = (filename.group(1) if filename else "", content)
+    return fields
 
 
 class AuditHandler(BaseHTTPRequestHandler):

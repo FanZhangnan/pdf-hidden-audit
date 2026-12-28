@@ -63,6 +63,8 @@ The bundled auditor checks for:
 
 ## Quick Start
 
+Try it online: [Hugging Face Space](https://huggingface.co/spaces/FelixFZN/pdf-hidden-audit)
+
 ![Local audit pipeline](./docs/assets/pipeline.png)
 
 ```mermaid
@@ -82,7 +84,18 @@ sequenceDiagram
 Install the local command:
 
 ```bash
-python3 -m pip install -e .
+python3 -m pip install "pdf-hidden-audit[render] @ git+https://github.com/FanZhangnan/pdf-hidden-audit"
+```
+
+The `render` extra installs `pypdfium2` and `numpy`. It renders each page to find
+text that is in the file but not visible (white, transparent, covered, off-page
+or tiny) and decodes font-encoded text such as Chinese. It is recommended:
+without it those cases can be missed, and the report says so.
+
+From a source checkout:
+
+```bash
+python3 -m pip install -e ".[render]"
 ```
 
 For older pip versions or offline environments that try to fetch build
@@ -180,8 +193,14 @@ Use `--fail-on high|medium|low|any|never` for CI thresholds. The default is
 
 ## Implementation Notes
 
-The core scanner is a self-contained Python standard-library script. It does not
-depend on third-party Python PDF libraries.
+The structural scanner uses only the Python standard library. The optional
+rendered check uses PDFium (`pypdfium2`): each character is compared with the
+pixels it occupies, and no visible contrast means hidden text. White text on a
+dark banner is therefore not reported.
+
+Rule matches in hidden text are high risk. Everyday phrases such as "send ... to"
+or "use ... tool" in visible text count only next to a direct attempt to steer an
+AI, such as "ignore previous instructions".
 
 It uses best-effort raw object scanning, stream decoding, and risk heuristics.
 When available, it can also call mature external tools for cross-checking:
@@ -192,6 +211,9 @@ When available, it can also call mature external tools for cross-checking:
 - `mutool` from MuPDF for low-level PDF inspection.
 
 ## Limitations
+
+The rendered check stops at 200 pages or 15 seconds and reports partial coverage.
+Hidden text placed exactly over visible content can still be missed.
 
 This is a best-effort static audit, not proof that a PDF contains no hidden
 content or malicious instructions. It is not a malware sandbox. For sensitive

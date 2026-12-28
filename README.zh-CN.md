@@ -15,6 +15,8 @@ flowchart LR
 
 这是一个用于审计 PDF 隐藏提示词攻击和隐藏内容的 Codex skill。它不是简单打开 PDF 看页面，而是把 PDF 当成一个文件结构来检查：AI prompt injection、元数据、附件、动作、表单、注释、图层、增量更新残留，以及其他肉眼不容易发现的风险信号。
 
+在线试用：[Hugging Face Space](https://huggingface.co/spaces/FelixFZN/pdf-hidden-audit)
+
 ## 为什么需要它
 
 PDF 下载到电脑上，不等于它只有页面上肉眼看到的内容。一个 PDF 里可能还藏着不可见文字、隐藏批注、元数据、旧版本残留、附件、动作，或者专门写给 AI 助手和自动化 agent 的隐藏指令。
@@ -69,7 +71,15 @@ sequenceDiagram
 安装为本地命令：
 
 ```bash
-python3 -m pip install -e .
+python3 -m pip install "pdf-hidden-audit[render] @ git+https://github.com/FanZhangnan/pdf-hidden-audit"
+```
+
+`render` 会安装 `pypdfium2` 和 `numpy`，用于逐页渲染，找出「文件里有、页面上看不见」的文字（白字、透明、被遮挡、页面外、极小字号），并读取中文等特殊编码的文字。**建议装上**，不装时这些内容可能漏报，报告里会注明。
+
+已经下载源码的话：
+
+```bash
+python3 -m pip install -e ".[render]"
 ```
 
 如果你的 Python 会尝试联网安装构建依赖，或使用较旧的 pip，可以使用离线兼容方式：
@@ -157,7 +167,9 @@ report = audit_pdf(Path("input.pdf"), ocr=True, ocr_lang="eng", ocr_max_pages=25
 
 ## 实现说明
 
-核心扫描器是一个自包含的 Python 标准库脚本，不依赖 `pypdf`、`pdfplumber`、`PyMuPDF` 这类第三方 Python PDF 库。
+结构扫描只用 Python 标准库。可选的渲染检查使用 PDFium（`pypdfium2`）：把每个字和它所在位置的像素对比，看不出反差就判定为隐藏文字，所以深色背景上的正常白字不会误报。
+
+规则命中隐藏文字时按高风险处理。正文里看得见的「send … to」「use … tool」这类日常说法，只有挨着「忽略之前的指令」之类的句子才会提示。
 
 它使用 best-effort 的原始对象扫描、流解码和风险启发式规则。可用时，它也会调用成熟外部工具做交叉验证：
 
@@ -189,6 +201,8 @@ JSON 报告包含 `schema_version`、`overall_risk` 和 `risk_score`，便于 We
 报告中的 `ocr` 段用于说明 OCR 覆盖情况：是否启用、是否实际可用、使用的渲染器、扫描页数、识别字符数和警告。OCR 识别出的页面文字会进入 `ai_prompt_injection` 检测，来源标记为 `ocr-page`。
 
 ## 限制
+
+渲染检查默认最多 200 页或 15 秒，超出部分会在报告里注明。白字正好叠在可见图文上时，仍可能漏报。
 
 这是静态审计工具，不是“100% 证明 PDF 安全”的按钮，也不是完整的恶意软件沙箱。
 
