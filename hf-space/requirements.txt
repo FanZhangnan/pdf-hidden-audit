@@ -1,4 +1,4 @@
 gradio==6.17.3
-spaces==0.51.3
+spaces
 pypdfium2==5.16.1
 numpy>=1.26
