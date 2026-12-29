@@ -194,9 +194,10 @@ Use `--fail-on high|medium|low|any|never` for CI thresholds. The default is
 ## Implementation Notes
 
 The structural scanner uses only the Python standard library. The optional
-rendered check uses PDFium (`pypdfium2`): each character is compared with the
-pixels it occupies, and no visible contrast means hidden text. White text on a
-dark banner is therefore not reported.
+rendered check uses PDFium (`pypdfium2`): each page is drawn twice, with
+and without its text, and only the difference counts. Text that changes the page
+too little to be seen is hidden. White text on a dark banner is therefore not
+reported, and paper grain or a photo behind the text is not mistaken for contrast.
 
 Rule matches in hidden text are high risk. Everyday phrases such as "send ... to"
 or "use ... tool" in visible text count only next to a direct attempt to steer an
@@ -213,7 +214,13 @@ When available, it can also call mature external tools for cross-checking:
 ## Limitations
 
 The rendered check stops at 200 pages or 15 seconds and reports partial coverage.
-Hidden text placed exactly over visible content can still be missed.
+Drawing pages with and without text roughly doubles the time, so long documents
+may reach the time limit.
+Clipped text, or text written in the invisible rendering mode, can still be missed
+when it sits over an image or texture (the OCR layer of a scan is the common case).
+Text placed underneath a scanned image is reported as hidden. Versions of
+`pypdfium2` that cannot switch text off fall back to the older pixel comparison,
+which misses more on textured backgrounds.
 
 This is a best-effort static audit, not proof that a PDF contains no hidden
 content or malicious instructions. It is not a malware sandbox. For sensitive
